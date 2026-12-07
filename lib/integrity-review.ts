@@ -25,11 +25,21 @@ export type IntegrityActivityItem = {
 export type IntegrityReview = {
   risk: {
     level: CheatingRiskLevel;
+    /** Estimated chance the candidate was cheating, 0–100. */
+    percent: number;
     label: string;
     summary: string;
   };
   activity: IntegrityActivityItem[];
   monitoring: string | null;
+};
+
+/** Conservative weights — one noisy medium burst should not look like certainty. */
+const SEVERITY_POINTS: Record<IntegritySeverity, number> = {
+  high: 22,
+  medium: 8,
+  low: 3,
+  info: 1,
 };
 
 const SIGNAL_TITLE: Record<string, string> = {
@@ -100,31 +110,36 @@ function cheatingRisk(
   const mediums = activity.filter((item) => item.severity === "medium");
   const lows = activity.filter((item) => item.severity === "low");
   const infos = activity.filter((item) => item.severity === "info");
+  const percent = cheatingPercent(activity);
   if (highs.length > 0) {
     return {
       level: "high",
-      label: "High chance of cheating",
+      percent,
+      label: "chance the candidate was cheating",
       summary: `Strong signals: ${phraseList(highs)}. These are the patterns most associated with outside help.`,
     };
   }
   if (mediums.length > 0) {
     return {
       level: "elevated",
-      label: "Elevated chance of cheating",
+      percent,
+      label: "chance the candidate was cheating",
       summary: `Sustained signals: ${phraseList(mediums)}. Worth a close look, short of a clear high-severity event.`,
     };
   }
   if (lows.length > 0) {
     return {
       level: "possible",
-      label: "Some chance of cheating",
+      percent,
+      label: "chance the candidate was cheating",
       summary: `Only brief signals: ${phraseList(lows)}. These show up in ordinary interviews.`,
     };
   }
   if (infos.length > 0) {
     return {
       level: "low",
-      label: "Low chance of cheating",
+      percent,
+      label: "chance the candidate was cheating",
       summary: `Nothing sustained. Brief signals only: ${phraseList(infos)}.`,
     };
   }
@@ -133,9 +148,42 @@ function cheatingRisk(
     : "";
   return {
     level: "low",
-    label: "Low chance of cheating",
+    percent,
+    label: "chance the candidate was cheating",
     summary: `No concerning activity in this session.${heartbeat}`,
   };
+}
+
+/**
+ * Weighted estimate from distinct signals. Repeats barely move the needle,
+ * and a soft ceiling keeps ordinary noise from reading as 95% certainty.
+ */
+function cheatingPercent(activity: IntegrityActivityItem[]): number {
+  if (activity.length === 0) return 8;
+
+  const byTitle = new Map<string, { severity: IntegritySeverity; count: number }>();
+  for (const item of activity) {
+    const prior = byTitle.get(item.title);
+    if (!prior) {
+      byTitle.set(item.title, { severity: item.severity, count: 1 });
+      continue;
+    }
+    prior.count += 1;
+    if (SEVERITY_RANK[item.severity] < SEVERITY_RANK[prior.severity]) {
+      prior.severity = item.severity;
+    }
+  }
+
+  let raw = 0;
+  for (const { severity, count } of byTitle.values()) {
+    const base = SEVERITY_POINTS[severity];
+    // First occurrence full weight; later ones of the same signal add little.
+    raw += base + Math.min(count - 1, 4) * base * 0.15;
+  }
+
+  // Soft saturation: many mediums/infos approach ~70%, not 95.
+  const percent = Math.round(100 * (1 - Math.exp(-raw / 48)));
+  return Math.max(8, Math.min(88, percent));
 }
 
 function monitoringLine(heartbeats: IntegrityFlag[], interval: number): string | null {

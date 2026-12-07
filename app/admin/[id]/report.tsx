@@ -316,8 +316,14 @@ function IntegritySection({ flags }: { flags: AdminReport["integrity"] }) {
   return (
     <div>
       <div className={`border px-3 py-3 ${riskBoxClass(review.risk.level)}`}>
-        <p className="text-lg font-semibold leading-snug">{review.risk.label}</p>
-        <p className="mt-1 text-sm">{review.risk.summary}</p>
+        <p className="flex items-baseline gap-2">
+          <span className="text-[42px] font-semibold leading-none tracking-tight tabular-nums">
+            {review.risk.percent}
+            <span className="text-lg font-medium">%</span>
+          </span>
+          <span className="text-sm font-semibold leading-snug">{review.risk.label}</span>
+        </p>
+        <p className="mt-2 text-sm">{review.risk.summary}</p>
       </div>
       {groups.length === 0 ? (
         <p className="mt-4 text-sm text-[#5c574c]">No concerning activity.</p>
