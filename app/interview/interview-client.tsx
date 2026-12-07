@@ -118,8 +118,8 @@ function InterviewConnection({
   if (phase === "left") {
     return (
       <StatusCard
-        title="Disconnected"
-        body="Your connection dropped or you left the room. Rejoin to re-dispatch the interviewer (needed after a network change). Scores stay on the admin review page."
+        title="Interview ended"
+        body="If you disconnected mid-call, Rejoin re-dispatches the interviewer. If the interview already finished, upload your resume again on Apply to start a new attempt (limit set by recruiting). Scores stay on the admin review page."
         secondaryAction={{
           label: "Rejoin interview",
           onClick: () => {
@@ -168,7 +168,7 @@ function InterviewConnection({
         autoGainControl: true,
       }}
       video={true}
-      // Re-prompt screen share for the live room after the setup probe.
+      // Single screen-share prompt for the live room (setup practice is optional).
       screen={true}
       onDisconnected={() => {
         clearJoin(sessionId);
@@ -242,6 +242,7 @@ function ActiveSession({
     };
   }, [localCameraTrack]);
 
+  // Face/focus/heartbeat; live-coding pane posts paste/burst signals itself.
   useIntegrityReporter(videoRef, cameraReady, sessionId, candidateToken);
 
   useEffect(() => {
@@ -250,7 +251,7 @@ function ActiveSession({
       setAgentSilentTooLong(false);
       const timer = window.setTimeout(() => {
         setAgentWaitHint(
-          "Interviewer still connecting. If you just changed networks, leave and Rejoin so a fresh agent is dispatched. Also close other interview tabs — the free plan allows only a few concurrent speech connections.",
+          "Interviewer still connecting. If you just changed networks, leave and Rejoin so a fresh agent is dispatched. Also close other interview tabs ",
         );
       }, 12_000);
       return () => window.clearTimeout(timer);

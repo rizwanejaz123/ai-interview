@@ -121,24 +121,26 @@ export function InterviewSetup({ onReady }: Props) {
       if (!surface) {
         setShareNote("Could not confirm full-screen share; continue only if you shared the whole screen.");
       }
-      // Stop the probe stream — LiveKit will re-prompt on connect.
+      // Probe only — LiveKit prompts once on connect for the real share track.
       for (const t of stream.getTracks()) t.stop();
       setShare("pass");
     } catch (err) {
       console.error(err);
       setShare("fail");
-      setError("Screen share is required for this interview. Share your entire screen.");
+      setShareNote("Optional practice share failed — you can continue; the live room will ask again.");
     }
   };
 
-  const ready = camera === "pass" && mic === "pass" && share === "pass";
+  // Screen share is enforced in the live room (single browser prompt). Setup share is optional practice.
+  const ready = camera === "pass" && mic === "pass";
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
       <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
         <h1 className="text-2xl font-semibold">Setup checks</h1>
         <p className="mt-2 text-sm text-slate-400">
-          Confirm camera, microphone, and full-screen share before the interviewer joins.
+          Confirm camera and microphone. Full-screen share is requested once when the
+          live interview starts (so the interviewer can see your screen).
         </p>
 
         <div className="mt-6 grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
@@ -177,12 +179,16 @@ export function InterviewSetup({ onReady }: Props) {
             />
             <CheckRow
               icon={<MonitorUp className="h-4 w-4" />}
-              label="Screenshare (entire screen)"
+              label="Screenshare practice (optional)"
               state={share}
-              required
-              actionLabel={share === "pass" ? "Reshare" : "Share your screen"}
+              actionLabel={share === "pass" ? "Reshare" : "Practice share"}
               onAction={() => void enableShare()}
-              detail={shareNote ? <p className="mt-1 text-xs text-amber-300/90">{shareNote}</p> : null}
+              detail={
+                <p className="mt-1 text-xs text-slate-500">
+                  {shareNote ??
+                    "The live interview asks for full-screen share once after you begin."}
+                </p>
+              }
             />
           </div>
         </div>

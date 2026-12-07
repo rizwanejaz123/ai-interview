@@ -3,19 +3,9 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 import { useCheatingDetection } from "@/hooks/useCheatingDetection";
+import { postIntegrity, type IntegrityObservation } from "@/lib/post-integrity";
 
 const HEARTBEAT_MS = 15_000;
-
-type IntegrityBody = {
-  signal: string;
-  message?: string;
-  metrics?: Record<string, number>;
-};
-
-function eventId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `evt_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-}
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -24,6 +14,7 @@ function round2(value: number): number {
 /**
  * Posts MediaPipe signals, tab/window focus, and a 15s detector heartbeat.
  * Severity is assigned by the API; this hook only sends signal and metrics.
+ * Returns `report` so other UI (e.g. live coding) can post the same way.
  */
 export function useIntegrityReporter(
   videoRef: RefObject<HTMLVideoElement | null>,
@@ -36,33 +27,9 @@ export function useIntegrityReporter(
   const detectorRef = useRef(detectorEnabled);
   detectorRef.current = detectorEnabled;
 
-  const post = useCallback((body: IntegrityBody) => {
+  const post = useCallback((body: IntegrityObservation) => {
     const { sessionId: id, candidateToken: token } = sessionRef.current;
-    if (!id || !token) return;
-
-    const payload = {
-      event_id: eventId(),
-      observed_at_ms: Date.now(),
-      signal: body.signal,
-      ...(body.message ? { message: body.message } : {}),
-      ...(body.metrics ? { metrics: body.metrics } : {}),
-    };
-
-    void fetch(`/api/vetting/sessions/${encodeURIComponent(id)}/integrity`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-      keepalive: true,
-    })
-      .then((response) => {
-        if (!response.ok) console.error("integrity post failed", response.status, body.signal);
-      })
-      .catch((error: unknown) => {
-        console.error("integrity post failed", body.signal, error);
-      });
+    postIntegrity(id, token, body);
   }, []);
 
   useCheatingDetection(videoRef, detectorEnabled && Boolean(sessionId && candidateToken), {
@@ -136,4 +103,6 @@ export function useIntegrityReporter(
       window.removeEventListener("focus", onFocus);
     };
   }, [sessionId, candidateToken, post]);
+
+  return { reportIntegrity: post };
 }

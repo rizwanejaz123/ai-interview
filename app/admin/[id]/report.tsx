@@ -6,12 +6,17 @@ import { useParams } from "next/navigation";
 
 import { ReviewPanel, ReviewShell, secondaryAction } from "@/components/review-shell";
 import {
+  reviewIntegrity,
+  type CheatingRiskLevel,
+  type IntegrityActivityItem,
+  type IntegritySeverity,
+} from "@/lib/integrity-review";
+import {
   formatWhen,
   parseAdminReport,
   readApiError,
   skillLabel,
   type AdminReport,
-  type IntegrityFlag,
   type QuestionDetail,
   type ScorecardRow,
   type SkillEval,
@@ -165,31 +170,7 @@ export function AdminReportView() {
         </ReviewPanel>
 
         <ReviewPanel title="Integrity">
-          {report.integrity.length === 0 ? (
-            <p className="text-sm text-[#5c574c]">No integrity flags.</p>
-          ) : (
-            <ul>
-              {report.integrity.map((flag, index) => (
-                <li
-                  key={`${flag.signal}-${index}`}
-                  className="flex items-start justify-between gap-3 border-b border-[#d7d0c0] py-2.5"
-                >
-                  <div>
-                    <div className={`font-semibold ${severityClass(flag.severity)}`}>
-                      {flag.severity.toUpperCase()} · {flag.signal}
-                    </div>
-                    {flag.rationale ? <p className="mt-1 text-sm">{flag.rationale}</p> : null}
-                    {evidenceLine(flag) ? (
-                      <p className="mt-1 text-sm text-[#5c574c]">{evidenceLine(flag)}</p>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-4 text-sm text-[#5c574c]">
-            Severity is assigned by the backend. The browser only posts the signal and metrics.
-          </p>
+          <IntegritySection flags={report.integrity} />
         </ReviewPanel>
 
         <ReviewPanel title="Transcript" className="lg:col-span-2">
@@ -329,28 +310,77 @@ function meanScore(rows: MergedRow[]): number | null {
   return Math.round(mean * 10) / 10;
 }
 
-function severityClass(severity: string): string {
+function IntegritySection({ flags }: { flags: AdminReport["integrity"] }) {
+  const review = reviewIntegrity(flags);
+  const groups = groupActivity(review.activity);
+  return (
+    <div>
+      <div className={`border px-3 py-3 ${riskBoxClass(review.risk.level)}`}>
+        <p className="text-lg font-semibold leading-snug">{review.risk.label}</p>
+        <p className="mt-1 text-sm">{review.risk.summary}</p>
+      </div>
+      {groups.length === 0 ? (
+        <p className="mt-4 text-sm text-[#5c574c]">No concerning activity.</p>
+      ) : (
+        <div className="mt-4 grid gap-4">
+          {groups.map((group) => (
+            <section key={group.severity}>
+              <h3
+                className={`text-xs font-semibold uppercase tracking-[0.04em] ${severityClass(group.severity)}`}
+              >
+                {severityLabel(group.severity)}
+              </h3>
+              <ul>
+                {group.items.map((item) => (
+                  <li key={item.key} className="border-b border-[#d7d0c0] py-2.5">
+                    <div className="font-semibold">{item.title}</div>
+                    {item.detail ? <p className="mt-1 text-sm">{item.detail}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {review.monitoring ? (
+        <p className="mt-4 text-sm text-[#5c574c]">{review.monitoring}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function groupActivity(items: IntegrityActivityItem[]): Array<{
+  severity: IntegritySeverity;
+  items: IntegrityActivityItem[];
+}> {
+  const groups: Array<{ severity: IntegritySeverity; items: IntegrityActivityItem[] }> = [];
+  for (const item of items) {
+    const last = groups[groups.length - 1];
+    if (!last || last.severity !== item.severity) {
+      groups.push({ severity: item.severity, items: [item] });
+    } else {
+      last.items.push(item);
+    }
+  }
+  return groups;
+}
+
+function severityLabel(severity: IntegritySeverity): string {
+  if (severity === "high") return "High";
+  if (severity === "medium") return "Medium";
+  if (severity === "low") return "Low";
+  return "Info";
+}
+
+function severityClass(severity: IntegritySeverity): string {
   if (severity === "high") return "text-[#8b1e1e]";
   if (severity === "medium") return "text-[#8a5a00]";
   return "text-[#5c574c]";
 }
 
-function evidenceLine(flag: IntegrityFlag): string | null {
-  const evidence = flag.evidence;
-  if (!evidence) return null;
-  const bits: string[] = [];
-  if (typeof evidence.count === "number") {
-    bits.push(`${evidence.count} emission${evidence.count === 1 ? "" : "s"}`);
-  }
-  if (typeof evidence.duration_s === "number" && evidence.duration_s > 0) {
-    bits.push(`${Number(evidence.duration_s.toFixed(1))}s`);
-  }
-  if (evidence.message) bits.push(evidence.message);
-  if (evidence.metrics) {
-    for (const [key, value] of Object.entries(evidence.metrics)) {
-      if (value == null || value === "") continue;
-      if (typeof value === "number" || typeof value === "string") bits.push(`${key} ${value}`);
-    }
-  }
-  return bits.length > 0 ? bits.join(" · ") : null;
+function riskBoxClass(level: CheatingRiskLevel): string {
+  if (level === "high") return "border-[#e0b4b4] bg-[#fdf2f2] text-[#8b1e1e]";
+  if (level === "elevated") return "border-[#c9a227] bg-[#fff8e1] text-[#5c4a00]";
+  if (level === "possible") return "border-[#d7d0c0] bg-[#f7f4ec] text-[#1c1a16]";
+  return "border-[#c5d7cb] bg-[#f3f7f4] text-[#1f5c3a]";
 }

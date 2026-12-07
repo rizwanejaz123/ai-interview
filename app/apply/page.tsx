@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { primaryAction, ReviewPanel, ReviewShell, secondaryAction } from "@/components/review-shell";
 import {
+  attemptLimitCopy,
   parseCreatedSession,
+  parseVettingConfig,
   readApiError,
   skillLabel,
   type CreatedSession,
@@ -14,6 +16,7 @@ import {
 } from "@/lib/vetting";
 
 const ACCEPT = ".pdf,.txt,application/pdf,text/plain";
+const DEFAULT_ATTEMPT_LIMIT = 3;
 
 export default function ApplyPage() {
   const router = useRouter();
@@ -25,6 +28,24 @@ export default function ApplyPage() {
   const [generating, setGenerating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attemptLimit, setAttemptLimit] = useState(DEFAULT_ATTEMPT_LIMIT);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/vetting/config");
+        if (!response.ok) return;
+        const config = parseVettingConfig(await response.json());
+        if (!cancelled && config) setAttemptLimit(config.max_resume_attempts);
+      } catch {
+        // Keep default if config is unreachable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const upload = async () => {
     if (!file) {
@@ -181,12 +202,17 @@ export default function ApplyPage() {
   const canStart = Boolean(session && selectedType);
   const selected = session?.interview;
   const busy = uploading || selecting || generating || starting;
+  const limit =
+    session?.profile?.attempt_limit ??
+    session?.max_resume_attempts ??
+    attemptLimit;
+  const attemptSubtitle = `PDF or plain text. We build an AI profile, personalize questions from your resume, then you start. ${attemptLimitCopy(limit)}`;
 
   return (
     <ReviewShell
       signOut
       title="Upload resume"
-      subtitle="PDF or plain text. We build an AI profile, personalize questions from your resume, then you start."
+      subtitle={attemptSubtitle}
     >
       <div className="grid max-w-3xl gap-5">
         <ReviewPanel title="Resume">

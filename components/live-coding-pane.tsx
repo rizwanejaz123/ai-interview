@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type ChangeEvent } from "react";
+
+import { assessCodeBurst, assessPaste } from "@/lib/input-integrity";
+import { postIntegrity } from "@/lib/post-integrity";
 
 export type LiveCodingQuestion = {
   questionId: string;
@@ -33,9 +36,13 @@ export function LiveCodingPane({
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const codeRef = useRef(code);
+  const pasteGuardRef = useRef(false);
+  const lastReportRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
 
   useEffect(() => {
     setCode(question.starterCode);
+    codeRef.current = question.starterCode;
     setSavedAt(null);
   }, [question.questionId, question.starterCode]);
 
@@ -56,6 +63,56 @@ export function LiveCodingPane({
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [code, question, sessionId, candidateToken, onPublishSnapshot]);
+
+  const reportFinding = (finding: {
+    signal: string;
+    message: string;
+    metrics: Record<string, number>;
+  }) => {
+    const key = `${finding.signal}:${finding.metrics.chars}:${finding.metrics.lines ?? 0}`;
+    const now = Date.now();
+    if (lastReportRef.current.key === key && now - lastReportRef.current.at < 2500) {
+      return;
+    }
+    lastReportRef.current = { key, at: now };
+    postIntegrity(sessionId, candidateToken, {
+      signal: finding.signal,
+      message: finding.message,
+      metrics: finding.metrics,
+    });
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = event.clipboardData?.getData("text") ?? "";
+    const finding = assessPaste(pasted);
+    if (finding) {
+      reportFinding({
+        signal: finding.signal,
+        message: finding.message,
+        metrics: finding.metrics,
+      });
+    }
+    pasteGuardRef.current = true;
+    window.setTimeout(() => {
+      pasteGuardRef.current = false;
+    }, 400);
+  };
+
+  const onChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const next = event.target.value;
+    const previous = codeRef.current;
+    const viaPaste = pasteGuardRef.current;
+    const burst = assessCodeBurst(previous, next, { viaPaste });
+    if (burst) {
+      reportFinding({
+        signal: burst.signal,
+        message: burst.message,
+        metrics: burst.metrics,
+      });
+    }
+    codeRef.current = next;
+    setCode(next);
+  };
 
   const submitFinal = async () => {
     setSaving(true);
@@ -81,7 +138,8 @@ export function LiveCodingPane({
       </div>
       <textarea
         value={code}
-        onChange={(event) => setCode(event.target.value)}
+        onChange={onChange}
+        onPaste={onPaste}
         spellCheck={false}
         className="min-h-[220px] flex-1 resize-y bg-slate-950 px-4 py-3 font-mono text-xs leading-5 text-emerald-100 outline-none"
         aria-label="Coding editor"

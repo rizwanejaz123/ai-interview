@@ -13,6 +13,12 @@ export type SkillProfile = {
   skills: SkillEvidence[];
   source?: "heuristic" | "llm" | "llm_fallback" | string | null;
   summary?: string | null;
+  attempt_number?: number | null;
+  attempt_limit?: number | null;
+};
+
+export type VettingConfig = {
+  max_resume_attempts: number;
 };
 
 export type QuestionTopic = {
@@ -55,6 +61,7 @@ export type CreatedSession = {
   interview_type: string | null;
   interview: SelectedInterview | null;
   questions: QuestionTopic[];
+  max_resume_attempts?: number | null;
 };
 
 export type JoinDetails = {
@@ -210,7 +217,24 @@ export function parseCreatedSession(value: unknown): CreatedSession | null {
     interview_type: typeof value.interview_type === "string" ? value.interview_type : null,
     interview: asSelectedInterview(value.interview),
     questions,
+    max_resume_attempts:
+      typeof value.max_resume_attempts === "number" ? value.max_resume_attempts : null,
   };
+}
+
+export function parseVettingConfig(value: unknown): VettingConfig | null {
+  if (!isRecord(value) || typeof value.max_resume_attempts !== "number") {
+    return null;
+  }
+  const limit = Math.max(1, Math.floor(value.max_resume_attempts));
+  return { max_resume_attempts: limit };
+}
+
+export function attemptLimitCopy(limit: number): string {
+  const n = Math.max(1, Math.floor(limit));
+  return n === 1
+    ? "Each resume can be interviewed once — upload again only if recruiting allows another try."
+    : `Each resume can be interviewed up to ${n} times — upload again for a new attempt after one finishes.`;
 }
 
 export function parseJoinDetails(value: unknown): JoinDetails | null {
@@ -447,6 +471,8 @@ function asProfile(value: unknown): SkillProfile | null {
     skills: asSkills(value.skills),
     source: typeof value.source === "string" ? value.source : null,
     summary: typeof value.summary === "string" ? value.summary : null,
+    attempt_number: typeof value.attempt_number === "number" ? value.attempt_number : null,
+    attempt_limit: typeof value.attempt_limit === "number" ? value.attempt_limit : null,
   };
 }
 
